@@ -1,5 +1,6 @@
 import { authenticate, keyAt, siteChannel } from '../domain/roster.mjs';
 import { compareInventory } from '../domain/protocol.mjs';
+import { effectiveStatus, holdsFor } from '../domain/custody.mjs';
 import { activeRelease, releaseState, targetedRelease } from './catalog.mjs';
 import { day, hash, own, requireThat, scopeKey } from '../domain/values.mjs';
 
@@ -64,6 +65,7 @@ function apply(state, lane, frame, received) {
   lane.latest = {
     sequence: frame.body.sequence, observed: frame.observed, key: frame.key,
     status: outcome.status, release: frame.body.release, action: frame.body.state,
+    digest: frame.digest,
   };
   return { sequence: lane.through, ...outcome };
 }
@@ -91,9 +93,11 @@ export function acceptReceipt(state, material, received) {
   for (let next; (next = frameAt(lane, lane.through + 1));) {
     applied.push(apply(state, lane, next, received));
   }
+  const held = holdsFor(state, body.site, body.channel, frame).map((record) => record.id);
   return {
     sequence: body.sequence,
     status: frame.outcome?.status ?? 'awaiting_prior_receipt',
+    ...(held.length ? { review: 'under_review', incidents: held } : {}),
     through: lane.through, applied,
   };
 }
@@ -118,16 +122,18 @@ export function readiness(state, site, channel, at) {
   const publication = activeRelease(state, site, channel, at);
   const publicationStatus = releaseState(state, publication, at);
   const last = lane.latest;
+  const lastStatus = last ? effectiveStatus(state, lane.frames[last.sequence]) : null;
   let status;
   if (publicationStatus !== 'published') status = publicationStatus;
   else if (lane.through < lane.highest) status = 'awaiting_prior_receipt';
   else if (!last || last.release !== publication.release) status = 'awaiting_current_receipt';
-  else if (last.status !== 'confirmed') status = last.status;
+  else if (lastStatus !== 'confirmed') status = lastStatus;
   else if (!keyAt(state, last.key, at)) status = 'station_proof_inactive';
   else status = 'ready';
   return {
     site, channel, status, expected: publication?.release ?? null, publicationStatus,
-    through: lane.through, highest: lane.highest, last,
+    through: lane.through, highest: lane.highest,
+    last: last ? { ...last, status: lastStatus } : last,
     missing: missingRanges(lane),
   };
 }

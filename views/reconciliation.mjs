@@ -1,5 +1,6 @@
 import { activeRelease, releaseById, releaseState } from '../distribution/catalog.mjs';
 import { laneFor, readiness } from '../distribution/receipts.mjs';
+import { effectiveStatus, custodyStatus } from '../domain/custody.mjs';
 import { siteChannel } from '../domain/roster.mjs';
 import {
   compare, id, instant, integer, own, requireThat, shape,
@@ -15,10 +16,12 @@ function rollup(record, group, answer) {
   record.set(group, holder);
 }
 
-function receiptClass(frame) {
+function currentClass(state, frame) {
   if (!frame.outcome) return 'pending';
+  const status = effectiveStatus(state, frame);
+  if (status === 'under_review') return 'review';
   if (exceptions.has(frame.outcome.status)) return 'discrepant';
-  return frame.outcome.status === 'confirmed' ? 'installed' : 'removed';
+  return status === 'confirmed' ? 'installed' : 'removed';
 }
 
 function extend(ranges, sequence) {
@@ -46,7 +49,7 @@ export function coverage(state, query, at) {
   const examples = [];
   const byRelease = new Map();
   const byKey = new Map();
-  const totals = { missing: 0, pending: 0, installed: 0, removed: 0, discrepant: 0 };
+  const totals = { missing: 0, pending: 0, installed: 0, removed: 0, discrepant: 0, review: 0 };
   let examplesOmitted = 0;
   for (let sequence = first; sequence <= last; sequence++) {
     const frame = own(lane.frames, sequence);
@@ -55,19 +58,21 @@ export function coverage(state, query, at) {
       extend(missing, sequence);
       continue;
     }
-    const result = receiptClass(frame);
+    const result = currentClass(state, frame);
     totals[result] += 1;
     rollup(byRelease, frame.body.release, result);
     rollup(byKey, frame.key, result);
-    if (result === 'pending' || result === 'discrepant') {
+    if (result === 'pending' || result === 'discrepant' || result === 'review') {
       if (examples.length >= exampleLimit) examplesOmitted += 1;
       else examples.push({
         sequence, result, release: frame.body.release,
         key: frame.key, observed: frame.observed, outcome: frame.outcome,
+        ...(custodyStatus(state, frame).held ? { custody: custodyStatus(state, frame) } : {}),
       });
     }
   }
-  const status = totals.discrepant ? 'discrepancy' : totals.pending || totals.missing ? 'incomplete' : 'covered';
+  const status = totals.discrepant ? 'discrepancy' : totals.review ? 'under_review' :
+    totals.pending || totals.missing ? 'incomplete' : 'covered';
   return {
     site, channel, range: { first, last }, status, current,
     totals, missing, examples, examplesOmitted, byRelease: summary(byRelease), byKey: summary(byKey),
@@ -120,12 +125,14 @@ export function rollout(state, query, at) {
   };
 }
 
-function timelineRow(frame) {
+function timelineRow(state, frame) {
+  const custody = custodyStatus(state, frame);
   return {
     sequence: frame.body.sequence, observed: frame.observed, received: frame.received,
     appliedAt: frame.appliedAt, key: frame.key, digest: frame.digest,
-    status: frame.outcome?.status ?? 'awaiting_prior_receipt',
+    status: effectiveStatus(state, frame),
     release: frame.body.release, action: frame.body.state, conclusion: frame.outcome,
+    ...(custody.held ? { custody } : {}),
   };
 }
 
@@ -139,7 +146,7 @@ export function deliveryHistory(state, query, at) {
     'receipt_target', '此课件没有发往这个站点及渠道');
   const result = query.result;
   const options = ['confirmed', 'removed', 'inventory_mismatch', 'removal_unmatched',
-    'release_unavailable', 'awaiting_prior_receipt'];
+    'release_unavailable', 'awaiting_prior_receipt', 'under_review'];
   requireThat(result === undefined || options.includes(result), 'bad_choice', '未知回执结果');
   const after = integer(query.after ?? 0, 0, Number.MAX_SAFE_INTEGER - 1, '历史起始序号');
   const limit = integer(query.limit ?? 30, 1, 100, '历史条目上限');
@@ -150,7 +157,7 @@ export function deliveryHistory(state, query, at) {
   let hasMore = false;
   for (const frame of Object.values(lane.frames).sort((a, b) => a.body.sequence - b.body.sequence)) {
     if (sought && frame.body.release !== sought.release) continue;
-    const status = frame.outcome?.status ?? 'awaiting_prior_receipt';
+    const status = effectiveStatus(state, frame);
     counts[status] = (counts[status] ?? 0) + 1;
     if (result !== undefined && result !== status) continue;
     matched += 1;
@@ -159,7 +166,7 @@ export function deliveryHistory(state, query, at) {
       hasMore = true;
       continue;
     }
-    page.push(timelineRow(frame));
+    page.push(timelineRow(state, frame));
   }
   return {
     site, channel, matched, counts, current: readiness(state, site, channel, at),

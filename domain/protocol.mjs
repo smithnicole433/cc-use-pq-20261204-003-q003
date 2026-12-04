@@ -2,7 +2,8 @@ import {
   choice, compare, digest, hash, id, instant, integer, list, requireThat, shape, text,
 } from './values.mjs';
 
-const kinds = ['proposal', 'approval', 'suspension', 'revocation', 'receipt', 'case-open', 'case-close'];
+const kinds = ['proposal', 'approval', 'suspension', 'revocation', 'receipt', 'case-open', 'case-close',
+  'incident-open', 'incident-check'];
 
 export function fileName(value, label) {
   requireThat(typeof value === 'string' && value.length <= 160 &&
@@ -97,8 +98,31 @@ function caseClose(raw) {
   };
 }
 
+function incidentOpen(raw) {
+  shape(raw, '事故立案', ['incident', 'site', 'channel', 'key', 'start', 'end', 'note']);
+  return {
+    incident: id(raw.incident, '事故号'), site: id(raw.site, '站点'),
+    channel: id(raw.channel, '渠道'), key: id(raw.key, '受影响资格'),
+    start: instant(raw.start, '保管中断起始'),
+    end: instant(raw.end, '保管中断结束'),
+    note: text(raw.note, '事故备注'),
+  };
+}
+
+function incidentCheck(raw) {
+  shape(raw, '事故复核取证', ['incident', 'sequence', 'files', 'note'], ['digest']);
+  return {
+    incident: id(raw.incident, '事故号'),
+    sequence: integer(raw.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '复核序号'),
+    digest: raw.digest === undefined ? null : digest(raw.digest, '被复核材料摘要'),
+    files: inventory(raw.files, 0),
+    note: text(raw.note, '复核说明'),
+  };
+}
+
 const decoders = {
   proposal, approval, suspension, revocation, receipt, 'case-open': caseOpen, 'case-close': caseClose,
+  'incident-open': incidentOpen, 'incident-check': incidentCheck,
 };
 
 export function envelope(raw) {

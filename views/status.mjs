@@ -1,7 +1,9 @@
 import { trust, withdrawal } from './security.mjs';
 import { coverage, deliveryHistory, rollout } from './reconciliation.mjs';
+import { incidentList, incidentView } from '../distribution/incidents.mjs';
 import { catalogEntry, releaseById } from '../distribution/catalog.mjs';
 import { findReceipt, laneFor, readiness } from '../distribution/receipts.mjs';
+import { custodyStatus, effectiveStatus } from '../domain/custody.mjs';
 import {
   compare, id, instant, integer, own, requireThat, shape,
 } from '../domain/values.mjs';
@@ -52,10 +54,13 @@ export function receipt(state, query) {
   const channel = id(query.channel, '渠道');
   const sequence = integer(query.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '回执序号');
   const frame = findReceipt(state, place, channel, sequence);
-  return frame ? {
-    ...frame, status: frame.outcome?.status ?? 'awaiting_prior_receipt',
-  } : {
-    status: 'not_received', site: place, channel, sequence, through: laneFor(state, place, channel).through,
+  if (!frame) {
+    return { status: 'not_received', site: place, channel, sequence, through: laneFor(state, place, channel).through };
+  }
+  const custody = custodyStatus(state, frame);
+  return {
+    ...frame, status: effectiveStatus(state, frame),
+    ...(custody.held ? { custody, recorded: frame.outcome?.status ?? 'awaiting_prior_receipt' } : {}),
   };
 }
 
@@ -82,8 +87,22 @@ export function cases(state, query) {
   };
 }
 
+export function incident(state, query) {
+  shape(query, '事故查询', ['incident']);
+  return incidentView(state, id(query.incident));
+}
+
+export function incidents(state, query) {
+  shape(query, '事故列表', [], ['site', 'channel']);
+  const site = query.site === undefined ? null : id(query.site, '站点');
+  const channel = query.channel === undefined ? null : id(query.channel, '渠道');
+  if (site) requireThat(own(state.roster.sites, site), 'unknown_site', '未登记此站点');
+  if (channel) requireThat(own(state.roster.channels, channel), 'unknown_channel', '未登记此渠道');
+  return incidentList(state, site, channel);
+}
+
 const views = { station, release, fleet, receipt, case: caseDetails, cases, coverage, rollout, trust, withdrawal,
-  'delivery-history': deliveryHistory,
+  incident, incidents, 'delivery-history': deliveryHistory,
 };
 
 export function readState(state, kind, query, at) {

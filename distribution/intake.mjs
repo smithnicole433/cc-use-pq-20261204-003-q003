@@ -28,7 +28,10 @@ export function acceptDeliveryFile(state, command, received) {
   for (const item of ordered) {
     const { site, channel, sequence } = item.body;
     const outcome = acceptReceipt(state, item, received);
-    results.push({ site, channel, sequence, status: outcome.status });
+    results.push({
+      site, channel, sequence, status: outcome.status,
+      ...(outcome.review ? { review: outcome.review, incidents: outcome.incidents } : {}),
+    });
     const lane = scopeKey(site, channel);
     releases[lane] ??= { site, channel, through: 0, applied: [] };
     releases[lane].through = outcome.through;

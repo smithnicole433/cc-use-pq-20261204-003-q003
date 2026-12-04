@@ -24,6 +24,7 @@ node bin/lesson-receipts.mjs --help
 - 回执 `receipt` 包含 `site`、`channel`、`sequence`、`release`、`state`。安装状态 `installed` 另含实测 `files`，移除状态 `removed` 对应同一现场已观测的安装。单个站点和渠道内从 1 开始计号。跨度在 128 内的后件可以等待原件，回执到达距观察最多 14 天。可以提交一次性 `receipt-file`，由 `items` 携带各自签名的回执，整批原子入库。
 - 保管人可办理 `suspension`（`release`、`reason`）或撤回签名资格 `revocation`（`key`、`reason`）。即时限制现行业务，保留此前可核验事实。站点状态需查看现场证据才能判断。
 - 负责人用 `case-open`（`case`、`site`、`channel`、`sequence`、`note`）登记已确认的差异。用 `case-close`（`case`、`sequence`、`note`）引用其处理后采得的同站最新、现行合格回执。
+- 签收设备有一段时间未经值班人保管，且只知道正常交接前后的界限时，由独立获准的负责人或保管人以 `incident-open`（`incident`、`site`、`channel`、`key`、`start`、`end`、`note`）办理事故复核。`start`、`end` 为观察时刻的半开区间，须先后有序且已在签署前结束；案件只覆盖该站点渠道内由 `key` 签收、安装状态、且观察时刻落在区间内的回执，同资格的相邻时段和无关站点按各自证据办理。已记录为差异或移除的回执不由本事故另行停用。立案不重写旧结论：原回执的确认记录、摘要和当时给出的依据继续可查，但该材料立即退出现行可用状态，查询显示 `under_review`。立案后在同一时段才补到的回执同样进待核，提交结果仍报告原核对结论，另以 `review` 标明现行停用，不会因连续入账而成为有效签收。用 `incident-check`（`incident`、`sequence`、`digest`、`files`、`note`）由独立于签收人和立案人的获准人员现场核对实际课件；`digest` 须等于该序号原回执摘要，以指明复核哪份材料，签署时刻须在该时段结束后，`files` 实测须与目标稿一致。只有被指明的材料恢复原用途，其余待核材料仍停用，原事故记录保留可查。
 
 ## 查询与恢复
 
@@ -37,5 +38,6 @@ node bin/lesson-receipts.mjs --help
 | `trust` | `key` | 资格状态、涉及站点和近期回执 |
 | `withdrawal` | `release` | 各站已确认移除或接续、仍待确认或停用后又安装 |
 | `case`、`cases` | 单案需 `case`，待办清单可按站点或渠道筛选 | 已登记偏差及恢复证据 |
+| `incident`、`incidents` | 单案需 `incident`，清单可按站点或渠道筛选 | 保管中断时段、受影响材料、原结论与复核状态 |
 
 `journal` 分页提供操作位置和日志摘要，`audit` 从原始签署证据重放并核对当前状态。物化状态异常时，`rebuild` 基于完整有效的原始日志重建。使用 `export` 保存小型日志前缀（至多 1000 项、8 MiB）。归档核验和导入需另外持有可信位置与链头的 `{position,head}` 检查点，`restore` 只允许向空资料库恢复。校验结果的可信范围取决于初始名册、独立检查点、签名密钥与本地操作授权。

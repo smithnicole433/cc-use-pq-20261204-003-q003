@@ -1,6 +1,7 @@
 import { activeRelease, releaseById, releaseState } from '../distribution/catalog.mjs';
 import { laneFor, readiness } from '../distribution/receipts.mjs';
 import { keyAt, siteChannel } from '../domain/roster.mjs';
+import { effectiveStatus } from '../domain/custody.mjs';
 import { compare, id, integer, own, requireThat, shape } from '../domain/values.mjs';
 
 function paginate(items, query, cursor) {
@@ -49,7 +50,8 @@ function recentEvidence(state, subject, filter) {
       entries.push({
         site: item.site, channel: item.channel, sequence: frame.body.sequence,
         release: frame.body.release, observed: frame.observed, received: frame.received,
-        status: frame.outcome?.status ?? 'awaiting_prior_receipt', digest: frame.digest,
+        status: effectiveStatus(state, frame), digest: frame.digest,
+        recorded: frame.outcome?.status ?? 'awaiting_prior_receipt',
       });
     }
   }

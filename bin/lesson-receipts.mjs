@@ -41,6 +41,9 @@ lesson-receipts DB export POSITION
 lesson-receipts DB restore ARCHIVE.json CHECKPOINT.json
 lesson-receipts verify-archive ARCHIVE.json CHECKPOINT.json`;
 
+const signed = `submit accepts proposal, approval, suspension, revocation, receipt, receipt-file,
+case-open, case-close, incident-open, incident-check.`;
+
 function count(args, expected) {
   requireThat(args.length === expected, 'arguments', '命令参数数量不正确，可用 --help');
 }
@@ -94,7 +97,7 @@ function dispatch(register, command, args) {
 
 function main([first, second, ...args]) {
   if (first === '--help' || first === undefined) {
-    console.log(help);
+    console.log(help + '\n' + signed);
     return;
   }
   let result;

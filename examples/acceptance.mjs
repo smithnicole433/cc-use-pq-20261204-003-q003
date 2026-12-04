@@ -53,3 +53,52 @@ withFolder((folder) => {
     suspended: stopped.status, verified: audit.through,
   }));
 });
+
+withFolder((folder) => {
+  const { signed, roster } = scenario();
+  const db = join(folder, 'custody.sqlite');
+  function invoke(args, input) {
+    const child = spawnSync(process.execPath, [entry, ...args],
+      { input: input === undefined ? undefined : JSON.stringify(input), encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stderr);
+    return JSON.parse(child.stdout);
+  }
+  const operation = (verb, request, minute, input) => invoke([db, verb, request, at(minute), '-'], input);
+  const submission = (request, received, key, kind, captured, body) =>
+    operation('submit', request, received, signed(key, kind, captured, body));
+
+  operation('init', 'initialize', 0, roster);
+  const proposed = submission('proposal', 1, 'writer', 'proposal', 1, draft());
+  submission('approval', 2, 'reviewer', 'approval', 2,
+    { release: 'primer-one', digest: proposed.digest, starts: at(3) });
+  submission('trusted', 4, 'northkey', 'receipt', 4, observed('north', 1, 'primer-one'));
+  const unrelated = submission('unrelated', 5, 'southkey', 'receipt', 5, observed('south', 1, 'primer-one'));
+  assert.equal(invoke([db, 'query', 'station', at(5), '-'], { site: 'north', channel: 'starter' }).status, 'ready');
+  const filed = submission('custody', 8, 'supervisor', 'incident-open', 8,
+    { incident: 'unattended', site: 'north', channel: 'starter', key: 'northkey',
+      start: at(4), end: at(7), note: '签收设备在此时段无人保管' });
+  assert.equal(filed.state, 'open');
+  assert.deepEqual(filed.affected.map((row) => row.review), ['under_review']);
+  const held = invoke([db, 'query', 'receipt', at(8), '-'], { site: 'north', channel: 'starter', sequence: 1 });
+  assert.equal(held.status, 'under_review');
+  assert.equal(held.recorded, 'confirmed');
+  const late = submission('late-held', 9, 'northkey', 'receipt', 6, observed('north', 2, 'primer-one'));
+  assert.equal(late.review, 'under_review');
+  assert.equal(invoke([db, 'query', 'station', at(9), '-'], { site: 'south', channel: 'starter' }).status, 'ready');
+  const check = submission('check', 10, 'deputy', 'incident-check', 10,
+    { incident: 'unattended', sequence: 1, digest: held.digest,
+      files, note: '独立核对实际课件' });
+  assert.equal(check.status, 'restored');
+  assert.equal(invoke([db, 'query', 'receipt', at(10), '-'],
+    { site: 'north', channel: 'starter', sequence: 1 }).status, 'confirmed');
+  assert.equal(invoke([db, 'query', 'station', at(10), '-'], { site: 'north', channel: 'starter' }).status,
+    'under_review');
+  const audit = invoke([db, 'audit']);
+  assert.equal(audit.projection, 'verified');
+  const view = invoke([db, 'query', 'incident', at(10), '-'], { incident: 'unattended' });
+  console.log(JSON.stringify({
+    filed: filed.state, held: held.status, late: late.review,
+    unrelated: unrelated.status, checked: check.status, incident: view.status,
+    verified: audit.through,
+  }));
+});
